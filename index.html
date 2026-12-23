@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>عداد السرعة الاحترافي - GPS Speedometer Pro</title>
+
+  <!-- Leaflet CSS (OpenStreetMap / CartoDB Dark - مجاني بدون API Key) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- خط رقمي واضح -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #0d1117;
+      --panel-border: #1f2937;
+      --text: #f9fafb;
+      --muted: #9ca3af;
+      --accent: #00e5ff;
+      --danger: #ff2a55;
+      --success: #00e676;
+      --amber: #ffab00;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+
+    body.speed-alert {
+      animation: flashBorder 0.6s infinite alternate;
+    }
+
+    @keyframes flashBorder {
+      from { box-shadow: inset 0 0 0 0px var(--danger); }
+      to   { box-shadow: inset 0 0 40px 8px var(--danger); }
+    }
+
+    /* وضع HUD لعكس الشاشة على زجاج السيارة ليلاً */
+    .hud-mirror {
+      transform: scaleX(-1);
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    /* الشريط العلوي */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 12px;
+      background: rgba(10, 10, 10, 0.95);
+      border-bottom: 1px solid var(--panel-border);
+      z-index: 20;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 900;
+      font-size: 0.95rem;
+      color: var(--accent);
+    }
+
+    .gps-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 8px #ef4444;
+      display: inline-block;
+    }
+    .gps-dot.active {
+      background: var(--success);
+      box-shadow: 0 0 10px var(--success);
+    }
+    .gps-dot.demo {
+      background: var(--amber);
+      box-shadow: 0 0 10px var(--amber);
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn-chip {
+      background: #141923;
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn-chip:active { transform: scale(0.95); }
+    .btn-chip.active {
+      background: rgba(0, 229, 255, 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .btn-chip.demo-on {
+      background: rgba(255, 171, 0, 0.2);
+      border-color: var(--amber);
+      color: var(--amber);
+    }
+
+    /* شريط الحالة / الأخطاء */
+    .status-banner {
+      display: none;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      text-align: center;
+      background: rgba(255, 42, 85, 0.18);
+      color: #ffccd5;
+      border-bottom: 1px solid rgba(255, 42, 85, 0.4);
+    }
+    .status-banner.show { display: block; }
+
+    /* المحتوى الرئيسي */
+    .main-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      position: relative;
+    }
+
+    /* قسم العداد */
+    .speed-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      position: relative;
+      transition: all 0.25s ease;
+    }
+
+    .main-area.split-mode .speed-section {
+      flex: 0 0 42%;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--panel-border);
+    }
+
+    .speed-readout-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .speed-value {
+      font-family: 'Orbitron', monospace;
+      font-size: clamp(4.8rem, 22vw, 12rem);
+      font-weight: 900;
+      color: var(--accent);
+      text-shadow: 0 0 28px rgba(0, 229, 255, 0.32);
+      letter-spacing: 2px;
+      transition: color 0.2s ease;
+    }
+
+    body.speed-alert .speed-value {
+      color: var(--danger);
+      text-shadow: 0 0 36px rgba(255, 42, 85, 0.7);
+    }
+
+    .main-area.split-mode .speed-value {
+      font-size: clamp(3.4rem, 14vw, 6.2rem);
+    }
+
+    .speed-unit-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 6px;
+    }
+
+    .speed-unit {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.1rem;
+      font-weight: 800;
+      color: var(--muted);
+      letter-spacing: 2px;
+    }
+
+    .limit-badge {
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 2px solid var(--danger);
+      color: var(--text);
+      background: #111;
+    }
+
+    /* الإحصائيات */
+    .stats-grid {
+      width: 100%;
+      max-width: 680px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .main-area.split-mode .stats-grid {
+      margin-top: 10px;
+      gap: 6px;
+    }
+
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+
+    .stat-label {
+      font-size: 0.68rem;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+
+    .stat-value {
+      font-family: 'Orbitron', monospace;
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    /* قسم الخريطة */
+    .map-section {
+      display: none;
+      flex: 1;
+      position: relative;
+      min-height: 180px;
+      background: #0a0a0a;
+    }
+
+    .main-area.split-mode .map-section {
+      display: block;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #0a0a0a;
+    }
+
+    .map-fab {
+      position: absolute;
+      bottom: 14px;
+      left: 14px;
+      z-index: 500;
+      background: rgba(13, 17, 23, 0.92);
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* شريط التحكم السفلي */
+    .bottom-controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: rgba(10, 10, 10, 0.96);
+      border-top: 1px solid var(--panel-border);
+      z-index: 20;
+    }
+
+    .ctrl-btn {
+      flex: 1;
+      max-width: 180px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: none;
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 900;
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .ctrl-btn:active { transform: scale(0.96); }
+    .ctrl-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .btn-start { background: var(--success); color: #041b0c; }
+    .btn-pause { background: var(--amber); color: #241700; }
+    .btn-stop  { background: var(--danger); color: #fff; }
+
+    /* النوافذ المنبثقة (السجل والإعدادات) */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.82);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      width: 100%;
+      max-width: 560px;
+      max-height: 86vh;
+      background: #0d1117;
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--panel-border);
+      font-weight: 900;
+      font-size: 1rem;
+    }
+
+    .modal-body {
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #141923;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+    }
+
+    .setting-row input[type="number"],
+    .setting-row select {
+      background: #000;
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-family: inherit;
+      font-size: 0.9rem;
+      width: 120px;
+      text-align: center;
+    }
+
+    .color-swatches {
+      display: flex;
+      gap: 8px;
+    }
+    .swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+    }
+    .swatch.active { border-color: #fff; transform: scale(1.1); }
+
+    .trip-item {
+      background: #141923;
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .trip-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .trip-stats-line {
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+
+    .trip-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* الوضع الأفقي (Landscape) */
+    @media (orientation: landscape) and (max-height: 560px) {
+      .main-area.split-mode {
+        flex-direction: row;
+      }
+      .main-area.split-mode .speed-section {
+        flex: 0 0 46%;
+        border-bottom: none;
+        border-left: 1px solid var(--panel-border);
+      }
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+        margin-top: 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- الشريط العلوي -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="gps-dot" id="gpsDot"></span>
+        <span>عداد السرعة Pro</span>
+      </div>
+      <div class="top-actions">
+        <button class="btn-chip" id="btnMode">وضع الخريطة</button>
+        <button class="btn-chip" id="btnHud">HUD</button>
+        <button class="btn-chip" id="btnDemo">تجربة</button>
+        <button class="btn-chip" id="btnHistory">السجل</button>
+        <button class="btn-chip" id="btnSettings">إعدادات</button>
+      </div>
+    </header>
+
+    <div class="status-banner" id="statusBanner"></div>
+
+    <!-- المحتوى الرئيسي -->
+    <main class="main-area" id="mainArea">
+      <section class="speed-section">
+        <div class="speed-readout-wrap">
+          <div class="speed-value" id="speedValue">0</div>
+          <div class="speed-unit-row">
+            <span class="speed-unit" id="speedUnit">KM/H</span>
+            <span class="limit-badge" id="limitBadge">100</span>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">المسافة</div>
+            <div class="stat-value" id="statDistance">0.00</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">أقصى سرعة</div>
+            <div class="stat-value" id="statMax">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">المتوسط</div>
+            <div class="stat-value" id="statAvg">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">الوقت</div>
+            <div class="stat-value" id="statDuration">00:00</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="map-section" id="mapSection">
+        <div id="map"></div>
+        <button class="map-fab" id="btnCenterMap">توسيط موقعي</button>
+      </section>
+    </main>
+
+    <!-- أزرار تسجيل الرحلة -->
+    <footer class="bottom-controls">
+      <button class="ctrl-btn btn-start" id="btnStart">بدء الرحلة</button>
+      <button class="ctrl-btn btn-pause" id="btnPause" disabled>إيقاف مؤقت</button>
+      <button class="ctrl-btn btn-stop" id="btnStop" disabled>إنهاء وحفظ</button>
+    </footer>
+  </div>
+
+  <!-- نافذة السجل -->
+  <div class="modal-backdrop" id="historyModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>سجل الرحلات المحفوظة</span>
+        <button class="btn-chip" id="closeHistory">إغلاق</button>
+      </div>
+      <div class="modal-body" id="historyList"></div>
+    </div>
+  </div>
+
+  <!-- نافذة الإعدادات -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>إعدادات العداد</span>
+        <button class="btn-chip" id="closeSettings">إغلاق</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <span>الوحدة</span>
+          <select id="settingUnit">
+            <option value="kmh">كم/س (km/h)</option>
+            <option value="mph">ميل/س (mph)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <span>حد تنبيه السرعة</span>
+          <input type="number" id="settingLimit" min="20" max="300" step="5" value="100" />
+        </div>
+        <div class="setting-row">
+          <span>صوت تنبيه السرعة</span>
+          <input type="checkbox" id="settingSound" checked style="width:20px;height:20px;" />
+        </div>
+        <div class="setting-row">
+          <span>لون الأرقام</span>
+          <div class="color-swatches" id="colorSwatches">
+            <button class="swatch active" data-color="#00e5ff" style="background:#00e5ff;" aria-label="سماوي"></button>
+            <button class="swatch" data-color="#ffab00" style="background:#ffab00;" aria-label="كهرماني"></button>
+            <button class="swatch" data-color="#00e676" style="background:#00e676;" aria-label="أخضر"></button>
+            <button class="swatch" data-color="#ff2a55" style="background:#ff2a55;" aria-label="أحمر"></button>
+          </div>
+        </div>
+        <div class="setting-row" style="font-size:0.8rem; color:var(--muted);">
+          <span>للتبديل إلى خرائط Google Maps لاحقاً، أضف مفتاح API في قسم <code>CONFIG</code> داخل كود الملف.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONFIGURATION (يمكنك تعديل الإعدادات الافتراضية من هنا بسهولة)
+    // =========================================================================
+    const CONFIG = {
+      DEFAULT_UNIT: 'kmh',          // 'kmh' أو 'mph'
+      DEFAULT_SPEED_LIMIT: 100,     // حد التنبيه الافتراضي
+      DEFAULT_ACCENT: '#00e5ff',    // لون العداد الافتراضي
+      SMOOTHING_WINDOW: 3,          // عدد القراءات لتنعيم السرعة ومنع الاهتزاز
+      GOOGLE_MAPS_API_KEY: ''       // اختياري: ضع مفتاح Google Maps API هنا لاحقاً إذا أردت
+    };
+
+    const STORAGE_KEYS = {
+      SETTINGS: 'gps_speedo_settings_v1',
+      TRIPS: 'gps_speedo_trips_v1'
+    };
+
+    // الحالة العامة للتطبيق
+    let settings = loadSettings();
+    let trips = loadTrips();
+    let isMapMode = false;
+    let isHud = false;
+    let isDemo = false;
+    let isRecording = false;
+    let isPaused = false;
+    let watchId = null;
+    let demoTimer = null;
+    let durationTimer = null;
+    let wakeLock = null;
+    let lastBeepTime = 0;
+
+    // بيانات الرحلة الحالية
+    let speedSamples = [];
+    let currentSpeedKmh = 0;
+    let maxSpeedKmh = 0;
+    let totalDistanceKm = 0;
+    let elapsedSeconds = 0;
+    let startTimeIso = null;
+    let routePoints = []; // { lat, lng, speedKmh, ts }
+    let lastPoint = null;
+    let autoCenter = true;
+
+    // متغيرات الخريطة (Leaflet)
+    let map = null;
+    let marker = null;
+    let polyline = null;
+
+    // عناصر الواجهة
+    const el = {
+      appShell: document.getElementById('appShell'),
+      mainArea: document.getElementById('mainArea'),
+      gpsDot: document.getElementById('gpsDot'),
+      statusBanner: document.getElementById('statusBanner'),
+      speedValue: document.getElementById('speedValue'),
+      speedUnit: document.getElementById('speedUnit'),
+      limitBadge: document.getElementById('limitBadge'),
+      statDistance: document.getElementById('statDistance'),
+      statMax: document.getElementById('statMax'),
+      statAvg: document.getElementById('statAvg'),
+      statDuration: document.getElementById('statDuration'),
+      btnMode: document.getElementById('btnMode'),
+      btnHud: document.getElementById('btnHud'),
+      btnDemo: document.getElementById('btnDemo'),
+      btnHistory: document.getElementById('btnHistory'),
+      btnSettings: document.getElementById('btnSettings'),
+      btnCenterMap: document.getElementById('btnCenterMap'),
+      btnStart: document.getElementById('btnStart'),
+      btnPause: document.getElementById('btnPause'),
+      btnStop: document.getElementById('btnStop'),
+      historyModal: document.getElementById('historyModal'),
+      historyList: document.getElementById('historyList'),
+      closeHistory: document.getElementById('closeHistory'),
+      settingsModal: document.getElementById('settingsModal'),
+      closeSettings: document.getElementById('closeSettings'),
+      settingUnit: document.getElementById('settingUnit'),
+      settingLimit: document.getElementById('settingLimit'),
+      settingSound: document.getElementById('settingSound'),
+      colorSwatches: document.getElementById('colorSwatches')
+    };
+
+    // تهيئة التطبيق
+    applySettingsToUI();
+    bindEvents();
+
+    // ------------------- الإعدادات والتخزين -------------------
+    function loadSettings() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS) || '{}');
+        return {
+          unit: saved.unit || CONFIG.DEFAULT_UNIT,
+          speedLimit: Number(saved.speedLimit) || CONFIG.DEFAULT_SPEED_LIMIT,
+          soundAlert: saved.soundAlert !== undefined ? saved.soundAlert : true,
+          accent: saved.accent || CONFIG.DEFAULT_ACCENT
+        };
+      } catch {
+        return {
+          unit: CONFIG.DEFAULT_UNIT,
+          speedLimit: CONFIG.DEFAULT_SPEED_LIMIT,
+          soundAlert: true,
+          accent: CONFIG.DEFAULT_ACCENT
+        };
+      }
+    }
+
+    function saveSettings() {
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+    }
+
+    function loadTrips() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEYS.TRIPS) || '[]');
+      } catch {
+        return [];
+      }
+    }
+
+    function saveTrips() {
+      localStorage.setItem(STORAGE_KEYS.TRIPS, JSON.stringify(trips));
+    }
+
+    function applySettingsToUI() {
+      document.documentElement.style.setProperty('--accent', settings.accent);
+      el.speedUnit.textContent = settings.unit === 'mph' ? 'MPH' : 'KM/H';
+      el.limitBadge.textContent = settings.speedLimit;
+      el.settingUnit.value = settings.unit;
+      el.settingLimit.value = settings.speedLimit;
+      el.settingSound.checked = settings.soundAlert;
+      document.querySelectorAll('.swatch').forEach(sw => {
+        sw.classList.toggle('active', sw.dataset.color === settings.accent);
+      });
+      updateReadouts();
+    }
+
+    // ------------------- الأحداث -------------------
+    function bindEvents() {
+      el.btnMode.addEventListener('click', () => {
+        isMapMode = !isMapMode;
+        el.mainArea.classList.toggle('split-mode', isMapMode);
+        el.btnMode.classList.toggle('active', isMapMode);
+        el.btnMode.textContent = isMapMode ? 'وضع التركيز' : 'وضع الخريطة';
+        if (isMapMode) {
+          initMap();
+          setTimeout(() => map && map.invalidateSize(), 200);
+        }
+      });
+
+      el.btnHud.addEventListener('click', () => {
+        isHud = !isHud;
+        el.appShell.classList.toggle('hud-mirror', isHud);
+        el.btnHud.classList.toggle('active', isHud);
+      });
+
+      el.btnDemo.addEventListener('click', toggleDemoMode);
+      el.btnCenterMap.addEventListener('click', () => {
+        autoCenter = true;
+        if (map && lastPoint) map.setView([lastPoint.lat, lastPoint.lng], 16);
+      });
+
+      el.btnStart.addEventListener('click', startTrip);
+      el.btnPause.addEventListener('click', togglePauseTrip);
+      el.btnStop.addEventListener('click', stopAndSaveTrip);
+
+      el.btnHistory.addEventListener('click', () => {
+        renderHistory();
+        el.historyModal.classList.add('open');
+      });
+      el.closeHistory.addEventListener('click', () => el.historyModal.classList.remove('open'));
+
+      el.btnSettings.addEventListener('click', () => el.settingsModal.classList.add('open'));
+      el.closeSettings.addEventListener('click', () => el.settingsModal.classList.remove('open'));
+
+      el.settingUnit.addEventListener('change', (e) => {
+        settings.unit = e.target.value;
+        saveSettings();
+        applySettingsToUI();
+      });
+
+      el.settingLimit.addEventListener('change', (e) => {
+        settings.speedLimit = Math.max(20, Math.min(300, Number(e.target.value) || 100));
+        saveSettings();
+        applySettingsToUI();
+      });
+
+      el.settingSound.addEventListener('change', (e) => {
+        settings.soundAlert = e.target.checked;
+        saveSettings();
+      });
+
+      el.colorSwatches.addEventListener('click', (e) => {
+        const swatch = e.target.closest('.swatch');
+        if (!swatch) return;
+        settings.accent = swatch.dataset.color;
+        saveSettings();
+        applySettingsToUI();
+      });
+    }
+
+    // ------------------- الخريطة -------------------
+    function initMap() {
+      if (map) return;
+      const defaultCenter = lastPoint ? [lastPoint.lat, lastPoint.lng] : [30.0444, 31.2357];
+      map = L.map('map', { zoomControl: false }).setView(defaultCenter, 14);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      }).addTo(map);
+
+      polyline = L.polyline([], { color: settings.accent, weight: 5, opacity: 0.9 }).addTo(map);
+      map.on('dragstart', () => { autoCenter = false; });
+    }
+
+    function updateMap(lat, lng) {
+      if (!map) return;
+      if (!marker) {
+        marker = L.circleMarker([lat, lng], {
+          radius: 8,
+          fillColor: '#00e676',
+          color: '#ffffff',
+          weight: 2,
+          fillOpacity: 1
+        }).addTo(map);
+      } else {
+        marker.setLatLng([lat, lng]);
+      }
+
+      if (polyline) {
+        polyline.setStyle({ color: settings.accent });
+        polyline.setLatLngs(routePoints.map(p => [p.lat, p.lng]));
+      }
+
+      if (autoCenter) {
+        map.setView([lat, lng], Math.max(map.getZoom(), 15), { animate: true });
+      }
+    }
+
+    // ------------------- تتبع GPS -------------------
+    function startGps() {
+      if (isDemo) return;
+      if (!navigator.geolocation) {
+        showStatus('المتصفح لا يدعم تحديد الموقع (GPS). يمكنك تجربة زر "تجربة".');
+        return;
+      }
+      hideStatus();
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          el.gpsDot.classList.add('active');
+          el.gpsDot.classList.remove('demo');
+          hideStatus();
+          const rawMps = pos.coords.speed;
+          const speedKmh = (rawMps !== null && !isNaN(rawMps) && rawMps >= 0) ? rawMps * 3.6 : 0;
+          handleNewPoint(pos.coords.latitude, pos.coords.longitude, speedKmh, Date.now());
+        },
+        (err) => {
+          el.gpsDot.classList.remove('active');
+          if (err.code === 1) {
+            showStatus('تم رفض إذن الموقع. فعّل إذن الموقع في المتصفح وتأكد من فتح الصفحة عبر HTTPS.');
+          } else if (err.code === 2) {
+            showStatus('إشارة الـ GPS غير متاحة حالياً.');
+          } else {
+            showStatus('انتهت مهلة تحديد الموقع. جرّب الخروج لمكان مفتوح أو استخدام زر "تجربة".');
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+      );
+    }
+
+    function stopGps() {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      el.gpsDot.classList.remove('active');
+    }
+
+    // ------------------- وضع التجربة (Demo) -------------------
+    function toggleDemoMode() {
+      isDemo = !isDemo;
+      el.btnDemo.classList.toggle('demo-on', isDemo);
+      el.btnDemo.textContent = isDemo ? 'إيقاف التجربة' : 'تجربة';
+
+      if (isDemo) {
+        stopGps();
+        hideStatus();
+        el.gpsDot.classList.add('demo');
+        el.gpsDot.classList.remove('active');
+        let lat = 30.0444;
+        let lng = 31.2357;
+        let t = 0;
+        if (!isRecording) startTrip();
+        demoTimer = setInterval(() => {
+          if (isPaused) return;
+          t += 0.2;
+          const simSpeed = Math.max(0, 65 + Math.sin(t) * 48);
+          lat += 0.00018;
+          lng += 0.00012 * Math.cos(t * 0.4);
+          handleNewPoint(lat, lng, simSpeed, Date.now());
+        }, 1000);
+      } else {
+        clearInterval(demoTimer);
+        demoTimer = null;
+        el.gpsDot.classList.remove('demo');
+        if (isRecording && !isPaused) startGps();
+      }
+    }
+
+    // ------------------- معالجة القراءات والتنعيم -------------------
+    function handleNewPoint(lat, lng, rawSpeedKmh, ts) {
+      speedSamples.push(rawSpeedKmh);
+      if (speedSamples.length > CONFIG.SMOOTHING_WINDOW) speedSamples.shift();
+      const smoothed = speedSamples.reduce((a, b) => a + b, 0) / speedSamples.length;
+      currentSpeedKmh = smoothed < 1.2 ? 0 : smoothed;
+
+      if (isRecording && !isPaused) {
+        if (currentSpeedKmh > maxSpeedKmh) maxSpeedKmh = currentSpeedKmh;
+        if (lastPoint) {
+          const dist = haversineKm(lastPoint.lat, lastPoint.lng, lat, lng);
+          if (dist > 0.003 && dist < 1.5) {
+            totalDistanceKm += dist;
+          }
+        }
+        routePoints.push({ lat, lng, speedKmh: Number(currentSpeedKmh.toFixed(1)), ts });
+      }
+
+      lastPoint = { lat, lng };
+      updateMap(lat, lng);
+      updateReadouts();
+      checkSpeedAlert();
+    }
+
+    function updateReadouts() {
+      const factor = settings.unit === 'mph' ? 0.621371 : 1;
+      const displaySpeed = Math.round(currentSpeedKmh * factor);
+      const displayDist = (totalDistanceKm * factor).toFixed(2);
+      const displayMax = Math.round(maxSpeedKmh * factor);
+      const avgKmh = elapsedSeconds > 0 ? (totalDistanceKm / (elapsedSeconds / 3600)) : 0;
+      const displayAvg = Math.round(avgKmh * factor);
+
+      el.speedValue.textContent = displaySpeed;
+      el.statDistance.textContent = displayDist;
+      el.statMax.textContent = displayMax;
+      el.statAvg.textContent = displayAvg;
+      el.statDuration.textContent = formatDuration(elapsedSeconds);
+    }
+
+    function checkSpeedAlert() {
+      const factor = settings.unit === 'mph' ? 0.621371 : 1;
+      const displaySpeed = currentSpeedKmh * factor;
+      const over = displaySpeed > settings.speedLimit;
+      document.body.classList.toggle('speed-alert', over);
+      if (over && settings.soundAlert && Date.now() - lastBeepTime > 2000) {
+        lastBeepTime = Date.now();
+        playBeep();
+      }
+    }
+
+    function playBeep() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, 180);
+      } catch {}
+    }
+
+    // ------------------- إدارة الرحلة -------------------
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch {}
+    }
+
+    function releaseWakeLock() {
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        wakeLock = null;
+      }
+    }
+
+    function startTrip() {
+      if (!isRecording) {
+        isRecording = true;
+        isPaused = false;
+        speedSamples = [];
+        currentSpeedKmh = 0;
+        maxSpeedKmh = 0;
+        totalDistanceKm = 0;
+        elapsedSeconds = 0;
+        routePoints = [];
+        lastPoint = null;
+        startTimeIso = new Date().toISOString();
+        if (polyline) polyline.setLatLngs([]);
+      }
+      el.btnStart.disabled = true;
+      el.btnPause.disabled = false;
+      el.btnStop.disabled = false;
+      el.btnPause.textContent = 'إيقاف مؤقت';
+
+      clearInterval(durationTimer);
+      durationTimer = setInterval(() => {
+        if (!isPaused) {
+          elapsedSeconds++;
+          updateReadouts();
+        }
+      }, 1000);
+
+      requestWakeLock();
+      if (!isDemo) startGps();
+    }
+
+    function togglePauseTrip() {
+      if (!isRecording) return;
+      isPaused = !isPaused;
+      el.btnPause.textContent = isPaused ? 'استئناف' : 'إيقاف مؤقت';
+    }
+
+    function stopAndSaveTrip() {
+      if (!isRecording) return;
+      isRecording = false;
+      isPaused = false;
+      clearInterval(durationTimer);
+      stopGps();
+      releaseWakeLock();
+
+      if (isDemo) toggleDemoMode();
+
+      const trip = {
+        id: 'trip_' + Date.now(),
+        startTime: startTimeIso || new Date().toISOString(),
+        endTime: new Date().toISOString(),
+        distanceKm: Number(totalDistanceKm.toFixed(3)),
+        durationSec: elapsedSeconds,
+        maxSpeedKmh: Number(maxSpeedKmh.toFixed(1)),
+        avgSpeedKmh: elapsedSeconds > 0 ? Number((totalDistanceKm / (elapsedSeconds / 3600)).toFixed(1)) : 0,
+        points: routePoints
+      };
+
+      trips.unshift(trip);
+      saveTrips();
+
+      el.btnStart.disabled = false;
+      el.btnPause.disabled = true;
+      el.btnStop.disabled = true;
+      el.btnPause.textContent = 'إيقاف مؤقت';
+      document.body.classList.remove('speed-alert');
+      showStatus('تم حفظ الرحلة في السجل بنجاح.', true);
+      setTimeout(hideStatus, 3000);
+    }
+
+    // ------------------- السجل والتصدير -------------------
+    function renderHistory() {
+      if (!trips.length) {
+        el.historyList.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px;">لا توجد رحلات محفوظة بعد.</div>';
+        return;
+      }
+      el.historyList.innerHTML = trips.map((t, idx) => {
+        const d = new Date(t.startTime).toLocaleString('ar-EG');
+        return `
+          <div class="trip-item">
+            <div class="trip-meta">
+              <span>${d}</span>
+              <span>${formatDuration(t.durationSec)}</span>
+            </div>
+            <div class="trip-stats-line">
+              المسافة: ${t.distanceKm.toFixed(2)} كم | أقصى: ${Math.round(t.maxSpeedKmh)} كم/س | متوسط: ${Math.round(t.avgSpeedKmh)} كم/س
+            </div>
+            <div class="trip-actions">
+              <button class="btn-chip" onclick="exportTripGPX(${idx})">تصدير GPX</button>
+              <button class="btn-chip" onclick="exportTripCSV(${idx})">تصدير CSV</button>
+              <button class="btn-chip" style="color:var(--danger);border-color:var(--danger);" onclick="deleteTrip(${idx})">حذف</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.deleteTrip = function(idx) {
+      trips.splice(idx, 1);
+      saveTrips();
+      renderHistory();
+    };
+
+    window.exportTripGPX = function(idx) {
+      const trip = trips[idx];
+      if (!trip) return;
+      const pts = trip.points.map(p =>
+        `      <trkpt lat="${p.lat}" lon="${p.lng}"><time>${new Date(p.ts).toISOString()}</time></trkpt>`
+      ).join('
+');
+      const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="SpeedometerPro">
+  <trk>
+    <name>Trip ${trip.startTime}</name>
+    <trkseg>
+${pts}
+    </trkseg>
+  </trk>
+</gpx>`;
+      downloadFile(gpx, `trip_${trip.id}.gpx`, 'application/gpx+xml');
+    };
+
+    window.exportTripCSV = function(idx) {
+      const trip = trips[idx];
+      if (!trip) return;
+      const rows = ['timestamp,latitude,longitude,speed_kmh'];
+      trip.points.forEach(p => rows.push(`${new Date(p.ts).toISOString()},${p.lat},${p.lng},${p.speedKmh}`));
+      downloadFile(rows.join('
+'), `trip_${trip.id}.csv`, 'text/csv;charset=utf-8;');
+    };
+
+    function downloadFile(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    // ------------------- أدوات مساعدة -------------------
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatDuration(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      const pad = n => String(n).padStart(2, '0');
+      return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    }
+
+    function showStatus(msg, isSuccess = false) {
+      el.statusBanner.textContent = msg;
+      el.statusBanner.style.background = isSuccess ? 'rgba(0, 230, 118, 0.18)' : 'rgba(255, 42, 85, 0.18)';
+      el.statusBanner.style.color = isSuccess ? '#b9f6ca' : '#ffccd5';
+      el.statusBanner.classList.add('show');
+    }
+
+    function hideStatus() {
+      el.statusBanner.classList.remove('show');
+    }
+  </script>
+</body>
+</html>
